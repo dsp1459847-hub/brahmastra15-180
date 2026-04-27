@@ -31,37 +31,85 @@ if uploaded_file is not None:
             if col in df.columns: df[col] = pd.to_numeric(df[col], errors='coerce')
 
         # Logic Dates
-        # Hum Today (T) select karte hain
         filtered_df = df[df['DATE'].dt.date <= selected_end_date].copy()
         if len(filtered_df) == 0: 
             st.warning("Is tarikh ka data nahi hai.")
             st.stop()
         
-        # Prediction aur Match Date = Today + 1 (T+1)
         target_date_next = selected_end_date + timedelta(days=1)
         
         st.info(f"📅 **Data Read Up To:** {selected_end_date.strftime('%d %B %Y')} | 🎯 **Prediction & Open Record Match:** {target_date_next.strftime('%d %B %Y')}")
 
         # ==========================================
-        # NAYA FEATURE: PICHLE 5 DIN KI HISTORY VIEW
+        # NAYA FEATURE: FLOATING/STICKY 5-DAY HISTORY
         # ==========================================
-        with st.expander("📜 PICHLE 5 DIN KI HISTORY DEKHEIN (Click to Open/Close)", expanded=False):
-            st.markdown(f"**Tarikh {selected_end_date.strftime('%d %b %Y')} se pichle 5 din ka Asli Record:**")
-            
-            # Pichle 5 din ki date nikalna
-            five_days_ago = selected_end_date - timedelta(days=4)
-            history_5_days = filtered_df[(filtered_df['DATE'].dt.date >= five_days_ago) & (filtered_df['DATE'].dt.date <= selected_end_date)].copy()
-            
-            if not history_5_days.empty:
-                # Date format sundar banane ke liye
-                history_5_days['DATE'] = history_5_days['DATE'].dt.strftime('%d %b %Y')
-                # Khali jagah par '-' lagane ke liye (taaki table clean dikhe)
-                display_df = history_5_days[['DATE'] + shift_order].fillna("-")
-                
-                # Table display karna bina index ke
-                st.dataframe(display_df, hide_index=True, use_container_width=True)
-            else:
-                st.write("In 5 dinon ka data sheet mein uplabdh nahi hai.")
+        five_days_ago = selected_end_date - timedelta(days=4)
+        history_5_days = filtered_df[(filtered_df['DATE'].dt.date >= five_days_ago) & (filtered_df['DATE'].dt.date <= selected_end_date)].copy()
+        
+        # HTML Table banana history ke liye
+        table_html = "<table style='width: 100%; border-collapse: collapse; text-align: center; font-size: 14px;'>"
+        table_html += "<tr><th style='border: 1px solid #444; padding: 5px; background: #00FF7F; color: black;'>DATE</th>"
+        for shift in shift_order:
+            table_html += f"<th style='border: 1px solid #444; padding: 5px; background: #00FF7F; color: black;'>{shift}</th>"
+        table_html += "</tr>"
+        
+        if not history_5_days.empty:
+            history_5_days['DATE_STR'] = history_5_days['DATE'].dt.strftime('%d %b %Y')
+            for _, row in history_5_days.iterrows():
+                table_html += "<tr>"
+                table_html += f"<td style='border: 1px solid #444; padding: 5px; color: white;'><b>{row['DATE_STR']}</b></td>"
+                for shift in shift_order:
+                    val = row[shift] if pd.notna(row[shift]) else "-"
+                    disp_val = f"{int(val):02d}" if val != "-" else "-"
+                    table_html += f"<td style='border: 1px solid #444; padding: 5px; color: white;'>{disp_val}</td>"
+                table_html += "</tr>"
+        else:
+            table_html += "<tr><td colspan='8' style='border: 1px solid #444; padding: 10px; color: white;'>Data available nahi hai</td></tr>"
+        table_html += "</table>"
+
+        # Inject Custom CSS for Sticky Floating Bar
+        floating_css_html = f"""
+        <style>
+        .floating-header {{
+            position: fixed;
+            top: 55px; /* Streamlit menu ke theek niche */
+            left: 50%;
+            transform: translateX(-50%);
+            width: 85%;
+            max-width: 900px;
+            background-color: #1e1e1e;
+            border: 2px solid #00FF7F;
+            border-radius: 8px;
+            z-index: 99999; /* Hamesha sabse upar rahega */
+            box-shadow: 0 4px 15px rgba(0,0,0,0.8);
+        }}
+        .floating-summary {{
+            padding: 12px;
+            font-weight: bold;
+            color: #00FF7F;
+            cursor: pointer;
+            font-size: 16px;
+            text-align: center;
+            list-style: none;
+        }}
+        .floating-summary::-webkit-details-marker {{ display: none; }} /* Remove arrow */
+        .floating-content {{
+            padding: 15px;
+            background-color: #121212;
+            border-bottom-left-radius: 6px;
+            border-bottom-right-radius: 6px;
+        }}
+        </style>
+        <div class="floating-header">
+            <details>
+                <summary class="floating-summary">🔽 📜 PICHLE 5 DIN KA OPEN RECORD (Click to Expand/Collapse) 🔽</summary>
+                <div class="floating-content">
+                    {table_html}
+                </div>
+            </details>
+        </div>
+        """
+        st.markdown(floating_css_html, unsafe_allow_html=True)
         # ==========================================
 
         # --- 2. CORE LOGIC ---
@@ -145,7 +193,6 @@ if uploaded_file is not None:
         for shift in shift_order:
             if shift not in df.columns: continue
             
-            # Prediction for T+1 using data up to T
             history_today = filtered_df[shift].dropna().astype(int).tolist()
             if len(history_today) < 20: continue
             
@@ -180,7 +227,16 @@ if uploaded_file is not None:
 
             st.markdown(f"**Target Numbers For {target_date_next.strftime('%d %b')}:**")
             st.markdown(render_ank(pred_nums, jackpots, votes), unsafe_allow_html=True)
+            
+            # CSS for main container padding to ensure top records don't overlap initial text
+            st.markdown("""
+            <style>
+            .block-container {
+                padding-top: 6rem;
+            }
+            </style>
+            """, unsafe_allow_html=True)
 
     except Exception as e:
         st.error(f"Error: {e}")
-          
+        
